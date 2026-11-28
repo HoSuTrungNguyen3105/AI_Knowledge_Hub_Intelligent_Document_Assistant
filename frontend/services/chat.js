@@ -1,7 +1,7 @@
-import { api, refreshClient } from "./api";
+import { api, API_BASE_URL, refreshClient } from "./api";
 
 const conversationsPath = "/ai/chat/conversations";
-const apiBase = "/api/v1";
+const apiBase = API_BASE_URL;
 
 // CRUD uses the shared axios client (cookie transport + 401 refresh interceptor).
 export const chatService = {

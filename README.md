@@ -100,7 +100,7 @@ npm ci
 npm run dev
 ```
 
-Truy cập http://localhost:3000. Browser chỉ gọi cùng origin `/api/v1`; Next rewrite đến `http://127.0.0.1:8000`. Để đổi backend, đặt biến server-side `BACKEND_URL` trước khi chạy/build Next.js. Không dùng biến `NEXT_PUBLIC_` cho bí mật.
+Truy cập http://localhost:3000. Browser gọi thẳng backend tại `NEXT_PUBLIC_BACKEND_URL` (mặc định là backend production trên Render — khi chạy local **phải** đặt `NEXT_PUBLIC_BACKEND_URL=http://localhost:8000` trong `frontend/.env.local`, nếu không frontend local sẽ gọi nhầm backend production). `BACKEND_URL` chỉ còn dùng cho ping đánh thức backend phía server của Next. Không dùng biến `NEXT_PUBLIC_` cho bí mật.
 
 ### Bước D — cấu hình provider (tùy chọn, cần API key thật)
 

@@ -37,6 +37,9 @@ services:
       context: ./frontend
       args:
         BACKEND_URL: http://backend:8000
+        # The browser runs on the host, so it reaches the backend via
+        # its published host port, not the compose service name.
+        NEXT_PUBLIC_BACKEND_URL: http://localhost:8000
     environment:
       NODE_ENV: production
       HOSTNAME: 0.0.0.0

@@ -85,7 +85,7 @@ describe("streamChat transport", () => {
     const events = [];
     await streamChat("/ai/chat/conversations/c1/messages", { content: "hi" }, { onEvent: (event) => events.push(event) });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/ai/chat/conversations/c1/messages");
+    expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/chat/conversations/c1/messages");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
     expect(init.headers.Accept).toBe("text/event-stream");

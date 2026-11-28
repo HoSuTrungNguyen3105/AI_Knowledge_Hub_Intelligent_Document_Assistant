@@ -77,7 +77,11 @@ def decode_access_token(
 
 
 def set_auth_cookies(response: Response, access: str, refresh: str, settings: Settings) -> None:
-    common = {"httponly": True, "secure": settings.cookie_secure, "samesite": "lax"}
+    common = {
+        "httponly": True,
+        "secure": settings.cookie_secure,
+        "samesite": settings.cookie_samesite,
+    }
     response.set_cookie(
         ACCESS_COOKIE,
         access,
@@ -98,6 +102,10 @@ def set_auth_cookies(response: Response, access: str, refresh: str, settings: Se
 def clear_auth_cookies(response: Response, settings: Settings) -> None:
     for name, path in [(ACCESS_COOKIE, ACCESS_PATH), (REFRESH_COOKIE, REFRESH_PATH)]:
         response.delete_cookie(
-            name, path=path, httponly=True, secure=settings.cookie_secure, samesite="lax"
+            name,
+            path=path,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite=settings.cookie_samesite,
         )
     response.headers["Cache-Control"] = "no-store"

@@ -3,7 +3,9 @@ import {
   WAKE_PING_PATH,
   backendPingUrl,
   getBackendUrl,
+  publicBackendUrl,
   wakeBackend,
+  wakePingUrl,
   warnIfBackendUrlMisconfigured,
 } from "../utils/wake-backend";
 
@@ -24,6 +26,22 @@ describe("wake-backend url", () => {
     vi.stubEnv("BACKEND_URL", "");
     expect(getBackendUrl()).toBe("http://127.0.0.1:8000");
     expect(backendPingUrl()).toBe(`http://127.0.0.1:8000${WAKE_PING_PATH}`);
+  });
+
+  it("defaults the browser-facing origin to the production backend", () => {
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "");
+    expect(publicBackendUrl()).toBe(
+      "https://ai-knowledge-hub-intelligent-document.onrender.com",
+    );
+    expect(wakePingUrl()).toBe(
+      `https://ai-knowledge-hub-intelligent-document.onrender.com${WAKE_PING_PATH}`,
+    );
+  });
+
+  it("uses NEXT_PUBLIC_BACKEND_URL for browser calls, trimming a trailing slash", () => {
+    vi.stubEnv("NEXT_PUBLIC_BACKEND_URL", "http://localhost:8000/");
+    expect(publicBackendUrl()).toBe("http://localhost:8000");
+    expect(wakePingUrl()).toBe(`http://localhost:8000${WAKE_PING_PATH}`);
   });
 });
 

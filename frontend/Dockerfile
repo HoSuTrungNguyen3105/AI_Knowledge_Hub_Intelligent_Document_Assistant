@@ -9,6 +9,10 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 ARG BACKEND_URL=http://backend:8000
 ENV BACKEND_URL=$BACKEND_URL
+# Browser-facing backend origin, baked into the client bundle at
+# build time (the browser calls the backend directly — no rewrite).
+ARG NEXT_PUBLIC_BACKEND_URL=https://ai-knowledge-hub-intelligent-document.onrender.com
+ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

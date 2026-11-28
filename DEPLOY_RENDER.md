@@ -3,11 +3,11 @@
 Tài liệu này mô tả cách chạy MindFlow AI trên Render: **2 web service** (backend
 FastAPI + frontend Next.js) và **MongoDB Atlas** làm database.
 
-> Vì sao phải tách 2 service: `frontend/next.config.mjs` proxy `/api/v1/*` sang
-> `BACKEND_URL` (mặc định `http://127.0.0.1:8000`). Trên Render, trong container
-> frontend **không có** backend nào lắng nghe cổng 8000, nên mọi request API sẽ
-> lỗi (`ECONNREFUSED`) và trả 502. Backend phải là một service riêng có URL công
-> khai.
+> Vì sao phải tách 2 service: trình duyệt gọi API **trực tiếp** tới URL công
+> khai của backend (không còn proxy/rewrite qua frontend — đã bỏ BFF). Backend
+> phải là một service riêng có URL công khai; frontend chỉ cần biết URL đó qua
+> `NEXT_PUBLIC_BACKEND_URL` lúc build. Đổi lại, backend phải tin tưởng origin
+> của frontend (`CORS_ORIGINS` + cookie cross-site, xem bảng env của backend).
 
 ---
 
@@ -76,6 +76,8 @@ hình phải nhập trên Render:
 | `CREDENTIAL_ENCRYPTION_KEY` | Khóa Fernet hợp lệ (xem lệnh bên dưới). Phải giữ cố định để giải mã API key provider đã lưu |
 | `APP_ENV` | `production` |
 | `COOKIE_SECURE` | `true` |
+| `COOKIE_SAMESITE` | `none` — bắt buộc khi trình duyệt gọi trực tiếp từ domain frontend (khác site với backend); thiếu nó cookie đăng nhập không bao giờ được gửi lại |
+| `CORS_ORIGINS` | `["https://<frontend>.onrender.com"]` — JSON list; phải chứa đúng origin của frontend, backend dùng danh sách này cho cả CORS lẫn kiểm tra Origin của request ghi dữ liệu |
 
 Tạo secret:
 
@@ -87,8 +89,9 @@ python -c "import secrets; print(secrets.token_hex(48))"
 python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 ```
 
-Không cần đặt `PORT`, `CORS_ORIGINS` hay `HOST`: trình duyệt chỉ gọi same-origin
-qua frontend, CORS không tham gia; còn `PORT` do Render cấp.
+Không cần đặt `PORT` hay `HOST` (Render cấp). `CORS_ORIGINS` thì **bắt buộc** kể
+từ khi bỏ BFF: trình duyệt gọi backend trực tiếp từ origin của frontend, và
+backend từ chối mọi request ghi dữ liệu có Origin ngoài danh sách này.
 
 ### Kiểm tra backend độc lập
 
@@ -127,17 +130,19 @@ Lỗi hay gặp:
 
 | Biến | Giá trị |
 |---|---|
-| `BACKEND_URL` | `https://<backend>.onrender.com` — **không** có dấu `/` cuối |
+| `NEXT_PUBLIC_BACKEND_URL` | `https://<backend>.onrender.com` — **không** có dấu `/` cuối; origin backend mà trình duyệt gọi trực tiếp |
+| `BACKEND_URL` | `https://<backend>.onrender.com` — chỉ còn dùng cho ping đánh thức backend phía server (instrumentation + proxy) |
 
-`BACKEND_URL` được nhúng vào rewrite **lúc build**. Render truyền env của service
-thành Docker build args, và `frontend/Dockerfile` đã khai báo
-`ARG BACKEND_URL`, nên chỉ cần đặt biến rồi **Manual Deploy → Clear build cache
-& deploy**. Nếu đổi URL backend sau này, phải deploy lại frontend.
+`NEXT_PUBLIC_BACKEND_URL` được nhúng vào bundle **lúc build**. Render truyền env
+của service thành Docker build args, và `frontend/Dockerfile` đã khai báo
+`ARG NEXT_PUBLIC_BACKEND_URL`, nên chỉ cần đặt biến rồi **Manual Deploy → Clear
+build cache & deploy**. Nếu đổi URL backend sau này, phải deploy lại frontend.
+`BACKEND_URL` được đọc lúc chạy nên không cần clear build cache.
 
 `PORT` do Render inject; `frontend/Dockerfile` đã đặt `HOSTNAME=0.0.0.0`.
 
-Frontend cần **web service**, không dùng Static Site: rewrite `/api/v1/*` và SSE
-(chat streaming) cần một process Next.js thật.
+Frontend cần **web service**, không dùng Static Site: các lớp đánh thức backend
+phía server (instrumentation + proxy) và SSR cần một process Next.js thật.
 
 ---
 

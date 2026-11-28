@@ -59,7 +59,7 @@ describe("compare SSE transport", () => {
     const events = [];
     await compareService.execute("x1", { onEvent: (event) => events.push(event) });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/ai/compare/comparisons/x1/execute");
+    expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/compare/comparisons/x1/execute");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
     expect(JSON.parse(init.body)).toEqual({});
@@ -74,7 +74,7 @@ describe("compare SSE transport", () => {
     const events = [];
     await compareService.synthesize("x1", { provider: "groq", model: "a" }, { onEvent: (event) => events.push(event) });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/ai/compare/comparisons/x1/synthesize");
+    expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/compare/comparisons/x1/synthesize");
     expect(JSON.parse(init.body)).toEqual({ provider: "groq", model: "a" });
     expect(events.map((event) => event.event)).toEqual(["synthesis_delta", "synthesis_done", "done"]);
   });

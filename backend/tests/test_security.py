@@ -34,6 +34,27 @@ def test_cookie_flags_and_scopes(client_factory, settings, register, secure):
     assert client.cookies.get(REFRESH_COOKIE) is None
 
 
+def test_cookie_samesite_none_for_cross_site_frontend(client_factory, settings, register):
+    # The browser calls this API from a different site (the two
+    # *.onrender.com services), so auth cookies must be SameSite=None
+    # + Secure or the browser will never send them back.
+    settings.cookie_secure = True
+    settings.cookie_samesite = "none"
+    client = client_factory(base_url="https://testserver")
+    response = register(client)
+    cookies = response.headers.get_list("set-cookie")
+    assert len(cookies) == 2
+    for cookie in cookies:
+        assert "HttpOnly" in cookie
+        assert "SameSite=none" in cookie
+        assert "Secure" in cookie
+    assert client.get("/api/v1/auth/me").status_code == 200
+    logout = client.post("/api/v1/auth/logout")
+    for cookie in logout.headers.get_list("set-cookie"):
+        assert "SameSite=none" in cookie
+        assert "Secure" in cookie
+
+
 @pytest.mark.parametrize(
     "origin", ["https://attacker.example", "null", "http://localhost:3000.evil"]
 )

@@ -24,7 +24,7 @@ describe("Agent REST owner-scoped contract", () => {
     expect(await agentsService.list(signal)).toEqual([{ id: "a" }]);
     expect(await agentsService.tools(signal)).toMatchObject([{ name: "calculator", available: true }]);
     expect(mock.history.get[0].signal).toBe(signal);
-    expect(mock.history.get[0].baseURL).toBe("/api/v1");
+    expect(mock.history.get[0].baseURL).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1");
     expect(mock.history.get[0].withCredentials).toBe(true);
   });
   it("creates and patches exactly the configuration, without owner or keys", async () => {
@@ -83,7 +83,7 @@ describe("Agent SSE uses streamChat", () => {
     const received = [];
     await agentsService.run("a", { prompt: "2+2" }, { signal: controller.signal, onEvent: (value) => received.push(value) });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/ai/agents/a/run");
+    expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/agents/a/run");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
     expect(init.signal).toBe(controller.signal);

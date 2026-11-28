@@ -56,8 +56,8 @@ describe("HTTP session lifecycle", () => {
     await expect(authService.logout()).rejects.toMatchObject({ response: { status: 401 } });
     expect(refresh.history.post).toHaveLength(0);
   });
-  it("uses same-origin HttpOnly cookie transport, not bearer storage", () => {
-    expect(api.defaults.baseURL).toBe("/api/v1");
+  it("uses direct-backend HttpOnly cookie transport, not bearer storage", () => {
+    expect(api.defaults.baseURL).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1");
     expect(api.defaults.withCredentials).toBe(true);
     expect(api.defaults.headers.common.Authorization).toBeUndefined();
   });

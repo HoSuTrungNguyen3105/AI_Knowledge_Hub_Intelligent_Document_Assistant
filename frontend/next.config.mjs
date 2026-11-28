@@ -1,11 +1,10 @@
-const backendUrl = process.env.BACKEND_URL || "http://127.0.0.1:8000";
-
 const nextConfig = {
   output: "standalone",
   poweredByHeader: false,
-  async rewrites() {
-    return [{ source: "/api/v1/:path*", destination: `${backendUrl}/api/v1/:path*` }];
-  },
+  // No /api rewrites any more: the browser calls the backend service
+  // directly at its real origin (NEXT_PUBLIC_BACKEND_URL, see
+  // utils/wake-backend). BACKEND_URL survives only as the server-side
+  // wake-ping target (instrumentation + proxy).
   async headers() {
     return [{ source: "/:path*", headers: [
       { key: "X-Content-Type-Options", value: "nosniff" },
