@@ -131,7 +131,7 @@ describe("Website ZIP artifact", () => {
     try {
       const name = await downloadWorkflowZip("w1");
       expect(name).toBe("my-site.zip");
-      expect(fetchMock).toHaveBeenCalledWith("/api/v1/ai/agent-workflows/w1/download.zip",
+      expect(fetchMock).toHaveBeenCalledWith("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/agent-workflows/w1/download.zip",
         expect.objectContaining({ credentials: "include" }));
       expect(anchor.download).toBe("my-site.zip");
       expect(anchor.click).toHaveBeenCalledTimes(1);

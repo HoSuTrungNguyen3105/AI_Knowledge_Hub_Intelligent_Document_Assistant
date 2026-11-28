@@ -1,5 +1,5 @@
-// Shared backend wake-up helper for every server-side wake layer,
-// plus the one ping path every layer (server and browser) uses.
+// Shared backend wake-up helper for every wake layer, plus the
+// backend origins every caller (server and browser) builds from.
 //
 // Both Render services sleep when idle. Three signals now race to
 // start the backend's wake-up as early as possible:
@@ -7,10 +7,14 @@
 //   2. proxy nudge — when a page is requested while this process
 //      is warm but the backend has fallen asleep again;
 //   3. the inline script in the root layout — as soon as the HTML
-//      reaches the browser (that one only needs WAKE_PING_PATH).
-// This module is server-runtime code (instrumentation + proxy);
-// it must stay free of React/browser-only APIs. The browser banner
-// imports only the WAKE_PING_PATH constant from here.
+//      reaches the browser (that one pings wakePingUrl(), straight
+//      at the backend origin).
+// The server layers use BACKEND_URL; browser code uses
+// NEXT_PUBLIC_BACKEND_URL. There is no proxy/rewrite in between any
+// more: the browser calls the backend at its real origin, which is
+// itself the loudest wake signal of all. This module must stay free
+// of React/browser-only APIs so instrumentation and proxy can import
+// it; browser code imports only the URL helpers from here.
 
 export const WAKE_PING_PATH = "/api/v1/health/ping";
 
@@ -28,11 +32,31 @@ export function backendPingUrl() {
   return `${getBackendUrl()}${WAKE_PING_PATH}`;
 }
 
+// The backend origin the BROWSER calls directly. Baked in at build
+// time from NEXT_PUBLIC_BACKEND_URL; the default is the production
+// backend so a missing variable still points at the real service
+// instead of silently calling the frontend's own origin (which has
+// no API any more once the rewrite is gone). Local development
+// overrides it with http://localhost:8000 (frontend/.env.local).
+const FALLBACK_PUBLIC_BACKEND_URL =
+  "https://ai-knowledge-hub-intelligent-document.onrender.com";
+
+export function publicBackendUrl() {
+  return (process.env.NEXT_PUBLIC_BACKEND_URL || FALLBACK_PUBLIC_BACKEND_URL).replace(
+    /\/+$/,
+    "",
+  );
+}
+
+export function wakePingUrl() {
+  return `${publicBackendUrl()}${WAKE_PING_PATH}`;
+}
+
 // A missing or localhost BACKEND_URL in production means every wake
 // ping goes nowhere and the backend only wakes when the browser's
-// own API calls trickle through the rewrite — the exact failure this
-// helper exists to prevent. Say so loudly once at boot instead of
-// failing silently; never throw, the frontend must still boot.
+// own direct API calls arrive — later than this helper can manage.
+// Say so loudly once at boot instead of failing silently; never
+// throw, the frontend must still boot.
 export function warnIfBackendUrlMisconfigured() {
   if (process.env.NODE_ENV !== "production") return;
   const configured = process.env.BACKEND_URL;

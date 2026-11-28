@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
@@ -23,6 +23,13 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
     cookie_secure: bool = False
+    # "lax" while the browser reaches this API from the same site;
+    # "none" (together with cookie_secure=true) when the frontend is
+    # a different site — the two *.onrender.com services are separate
+    # sites because onrender.com is a public suffix, so once the
+    # browser calls this API directly, Lax cookies would never be
+    # sent and every session would look logged out.
+    cookie_samesite: str = "lax"
     access_token_minutes: int = Field(default=15, ge=1, le=60)
     refresh_token_days: int = Field(default=7, ge=1, le=30)
     api_rate_limit: int = Field(default=120, ge=1)
@@ -158,6 +165,24 @@ class Settings(BaseSettings):
                 "n8n base URLs must be HTTP(S) origins without credentials"
             )
         return value.rstrip("/")
+
+    @field_validator("cookie_samesite")
+    @classmethod
+    def validate_cookie_samesite(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"lax", "strict", "none"}:
+            raise ValueError("COOKIE_SAMESITE must be one of: lax, strict, none")
+        return normalized
+
+    @model_validator(mode="after")
+    def require_secure_for_samesite_none(self) -> "Settings":
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError(
+                "COOKIE_SAMESITE=none requires COOKIE_SECURE=true: browsers "
+                "reject SameSite=None cookies without the Secure attribute, "
+                "so sessions could never be stored"
+            )
+        return self
 
     @field_validator("cors_origins")
     @classmethod

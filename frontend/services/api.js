@@ -1,6 +1,12 @@
 import axios from "axios";
+import { publicBackendUrl } from "../utils/wake-backend";
 
-const options = { baseURL: "/api/v1", withCredentials: true, timeout: 20000 };
+// No BFF: the browser calls the backend service directly at its real
+// origin (utils/wake-backend), so the very first API call of a visit
+// is itself what starts a sleeping Render backend waking.
+export const API_BASE_URL = `${publicBackendUrl()}/api/v1`;
+
+const options = { baseURL: API_BASE_URL, withCredentials: true, timeout: 20000 };
 export const api = axios.create(options);
 export const refreshClient = axios.create(options);
 let refreshing = null;

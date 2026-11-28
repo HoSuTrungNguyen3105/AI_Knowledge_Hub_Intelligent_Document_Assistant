@@ -11,9 +11,10 @@ import { nudgeBackend } from "./utils/wake-backend";
 // a throttled, fire-and-forget ping sequence (see wake-backend.js),
 // so the backend starts waking the moment a visitor shows up.
 //
-// The matcher limits this to page/document requests: API calls (they
-// wake the backend by themselves through the rewrite), Next static
-// assets and any file with an extension never reach here.
+// The matcher limits this to page/document requests: API calls (the
+// browser sends them straight to the backend origin, so they start
+// it waking by themselves), Next static assets and any file with an
+// extension never reach here.
 export function proxy(request, event) {
   if (request.method === "GET") {
     const pending = nudgeBackend();

@@ -1,4 +1,4 @@
-import { api, refreshClient } from "./api";
+import { api, API_BASE_URL, refreshClient } from "./api";
 import { readSSE } from "./chat";
 
 const teamsPath = "/ai/agent-teams";
@@ -130,7 +130,7 @@ export function triggerBlobDownload(blob, filename) {
 // Download the website ZIP artifact (owner-scoped; the backend rebuilds the
 // ZIP from the stored validated files). Mirrors streamWorkflow's 401 flow.
 export async function downloadWorkflowZip(id) {
-  const url = `/api/v1${workflowPath(id)}/download.zip`;
+  const url = `${API_BASE_URL}${workflowPath(id)}/download.zip`;
   const init = { method: "GET", credentials: "include" };
   let response = await fetch(url, init);
   if (response.status === 401) {
@@ -149,7 +149,7 @@ export async function downloadWorkflowZip(id) {
 // GET SSE stream of workflow events (observation only; disconnecting does not
 // cancel the workflow — cancellation is the dedicated POST /cancel action).
 export async function streamWorkflow(id, { signal, onEvent } = {}) {
-  const url = `/api/v1${workflowPath(id)}/stream`;
+  const url = `${API_BASE_URL}${workflowPath(id)}/stream`;
   const init = { method: "GET", credentials: "include", headers: { Accept: "text/event-stream" }, signal };
   let response = await fetch(url, init);
   if (response.status === 401) {
