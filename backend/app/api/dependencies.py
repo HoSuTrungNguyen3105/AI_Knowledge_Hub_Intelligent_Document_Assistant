@@ -20,7 +20,14 @@ AppSettings = Annotated[Settings, Depends(request_settings)]
 
 
 async def current_user(request: Request, db: Database, settings: AppSettings) -> User:
-    return await AuthService(db, settings).current_user(request.cookies.get(ACCESS_COOKIE))
+    # Primary transport: Authorization: Bearer <access token> (the
+    # client stores the token pair itself). A cookie from before the
+    # transport switch is still accepted as fallback.
+    authorization = request.headers.get("authorization", "")
+    token = (
+        authorization[7:].strip() if authorization.lower().startswith("bearer ") else None
+    ) or request.cookies.get(ACCESS_COOKIE)
+    return await AuthService(db, settings).current_user(token)
 
 
 CurrentUser = Annotated[User, Depends(current_user)]

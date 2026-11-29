@@ -105,9 +105,14 @@ def client(client_factory):
 @pytest.fixture
 def register():
     def create(client, email="Person@Example.com", name="  Test Person  ", password=PASSWORD):
-        return client.post(
+        response = client.post(
             "/api/v1/auth/register",
             json={"name": name, "email": email, "password": password},
         )
+        if response.status_code == 201:
+            # Token transport: the client presents the access token
+            # from the response body as a Bearer header from now on.
+            client.headers["Authorization"] = f"Bearer {response.json()['access_token']}"
+        return response
 
     return create

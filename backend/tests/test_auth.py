@@ -8,8 +8,6 @@ import pytest
 from conftest import PASSWORD
 
 from app.core.security import (
-    ACCESS_COOKIE,
-    REFRESH_COOKIE,
     create_access_token,
     decode_access_token,
     hash_refresh_token,
@@ -23,7 +21,7 @@ from app.repositories.auth import AuthRepository
 async def test_register_normalizes_and_stores_only_hashes(client, register, db, settings):
     response = register(client, email="  PERSON@Example.COM  ")
     assert response.status_code == 201
-    assert set(response.json()) == {"user"}
+    assert set(response.json()) == {"user", "access_token", "refresh_token"}
     user = response.json()["user"]
     assert set(user) == {"id", "name", "email", "created_at"}
     assert user["name"] == "Test Person"
@@ -33,19 +31,19 @@ async def test_register_normalizes_and_stores_only_hashes(client, register, db, 
     assert stored["password_hash"].startswith("$argon2id$")
     assert verify_password(PASSWORD, stored["password_hash"])
     token = await db.refresh_tokens.find_one({})
-    raw_refresh = client.cookies.get(REFRESH_COOKIE)
+    raw_refresh = response.json()["refresh_token"]
     assert token["token_hash"] == hash_refresh_token(raw_refresh)
     assert len(token["token_hash"]) == 64
     assert len(raw_refresh) >= 43
     assert token["token_hash"] != raw_refresh
     assert timedelta(days=6, hours=23) < token["expires_at"] - utcnow() <= timedelta(days=7)
-    assert decode_access_token(client.cookies.get(ACCESS_COOKIE), settings) == (
+    assert decode_access_token(response.json()["access_token"], settings) == (
         stored["_id"],
         token["_id"],
     )
-    claims = jwt.decode(client.cookies.get(ACCESS_COOKIE), options={"verify_signature": False})
+    claims = jwt.decode(response.json()["access_token"], options={"verify_signature": False})
     assert claims["exp"] - claims["iat"] == 15 * 60
-    for secret in (PASSWORD, stored["password_hash"], token["token_hash"], raw_refresh):
+    for secret in (PASSWORD, stored["password_hash"], token["token_hash"]):
         assert secret not in response.text
     me = client.get("/api/v1/auth/me")
     assert me.status_code == 200
@@ -132,133 +130,130 @@ async def test_login_normalized_and_generic_invalid_credentials(client, register
 
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/me", "/api/v1/dashboard"])
+
 def test_protected_routes_reject_missing_and_invalid_access(client, path):
     assert client.get(path).status_code == 401
-    client.cookies.set(ACCESS_COOKIE, "not-a-jwt", path="/api/v1")
+    client.headers["Authorization"] = "Bearer not-a-jwt"
     assert client.get(path).status_code == 401
 
-
 @pytest.mark.asyncio
+
 async def test_refresh_rotation_and_replay(client, client_factory, register, db):
-    register(client)
-    first = client.cookies.get(REFRESH_COOKIE)
-    old_access = client.cookies.get(ACCESS_COOKIE)
+    body = register(client).json()
+    first, old_access = body["refresh_token"], body["access_token"]
     session = await db.refresh_tokens.find_one({})
     session_id = session["_id"]
-    response = client.post("/api/v1/auth/refresh")
+    response = client.post("/api/v1/auth/refresh", json={"refresh_token": first})
     assert response.status_code == 200
-    second = client.cookies.get(REFRESH_COOKIE)
+    second = response.json()["refresh_token"]
     assert second != first
-    assert client.cookies.get(ACCESS_COOKIE) != old_access
+    assert response.json()["access_token"] != old_access
     updated_session = await db.refresh_tokens.find_one({"_id": session_id})
     assert updated_session["_id"] == session_id
     assert updated_session["token_hash"] == hash_refresh_token(second)
     replay = client_factory()
-    replay.cookies.set(REFRESH_COOKIE, first, path="/api/v1/auth")
-    assert replay.post("/api/v1/auth/refresh").status_code == 401
+    assert replay.post("/api/v1/auth/refresh", json={"refresh_token": first}).status_code == 401
     assert client.get("/api/v1/auth/me").status_code == 200
-    assert client.post("/api/v1/auth/refresh").status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": second}).status_code == 200
 
 
 def test_concurrent_refresh_has_exactly_one_winner(client, client_factory, register):
-    register(client)
-    token = client.cookies.get(REFRESH_COOKIE)
+    token = register(client).json()["refresh_token"]
     peers = [client_factory(), client_factory()]
-    for peer in peers:
-        peer.cookies.set(REFRESH_COOKIE, token, path="/api/v1/auth")
     barrier = Barrier(2)
 
     def refresh(peer):
         barrier.wait(timeout=5)
-        return peer.post("/api/v1/auth/refresh").status_code
+        return peer.post("/api/v1/auth/refresh", json={"refresh_token": token}).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(refresh, peers)) == [200, 401]
 
-
 @pytest.mark.parametrize("token", [None, "invalid", "x" * 513])
-def test_refresh_rejects_missing_or_invalid_cookie(client, token):
-    if token:
-        client.cookies.set(REFRESH_COOKIE, token, path="/api/v1/auth")
+
+def test_refresh_rejects_missing_or_invalid_token(client, token):
+    payload = {"refresh_token": token} if token else {}
+    assert client.post("/api/v1/auth/refresh", json=payload).status_code == 401
     assert client.post("/api/v1/auth/refresh").status_code == 401
 
-
 @pytest.mark.asyncio
+
 async def test_expired_session_rejects_access_and_refresh(client, register, db):
-    register(client)
+    refresh_token = register(client).json()["refresh_token"]
     await db.refresh_tokens.update_many(
         {}, {"$set": {"expires_at": utcnow() - timedelta(seconds=1)}}
     )
     assert client.get("/api/v1/auth/me").status_code == 401
-    assert client.post("/api/v1/auth/refresh").status_code == 401
-
+    assert (
+        client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}).status_code
+        == 401
+    )
 
 @pytest.mark.asyncio
+
 async def test_expired_access_can_refresh(client, register, settings):
-    register(client)
-    refresh = client.cookies.get(REFRESH_COOKIE)
-    claims = jwt.decode(client.cookies.get(ACCESS_COOKIE), options={"verify_signature": False})
+    body = register(client).json()
+    claims = jwt.decode(body["access_token"], options={"verify_signature": False})
     claims["exp"] = utcnow() - timedelta(seconds=1)
     expired = jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
-    client.cookies.clear()
-    client.cookies.set(ACCESS_COOKIE, expired, path="/api/v1")
-    client.cookies.set(REFRESH_COOKIE, refresh, path="/api/v1/auth")
+    client.headers["Authorization"] = f"Bearer {expired}"
     assert client.get("/api/v1/auth/me").status_code == 401
-    assert client.post("/api/v1/auth/refresh").status_code == 200
-
+    response = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": body["refresh_token"]}
+    )
+    assert response.status_code == 200
 
 @pytest.mark.asyncio
+
 async def test_access_requires_matching_active_session(client, register, settings, db):
     user = register(client).json()["user"]
     session = await db.refresh_tokens.find_one({})
     for user_id, session_id in [(UUID(user["id"]), uuid4()), (uuid4(), session["_id"])]:
-        client.cookies.clear()
-        client.cookies.set(
-            ACCESS_COOKIE, create_access_token(user_id, session_id, settings), path="/api/v1"
+        client.headers["Authorization"] = (
+            f"Bearer {create_access_token(user_id, session_id, settings)}"
         )
         assert client.get("/api/v1/auth/me").status_code == 401
 
 
-@pytest.mark.parametrize("cookies", ["both", "access", "refresh", "expired_access"])
+@pytest.mark.parametrize("credentials", ["both", "access", "refresh", "expired_access"])
 @pytest.mark.asyncio
-async def test_logout_revokes_and_clears_cookies(
-    client, client_factory, register, settings, db, cookies
+async def test_logout_revokes_session(
+    client, client_factory, register, settings, db, credentials
 ):
-    register(client)
-    access, refresh = client.cookies.get(ACCESS_COOKIE), client.cookies.get(REFRESH_COOKIE)
-    client.cookies.clear()
-    if cookies in {"both", "access", "expired_access"}:
+    body = register(client).json()
+    access, refresh = body["access_token"], body["refresh_token"]
+    headers = {}
+    payload = {}
+    if credentials in {"both", "access", "expired_access"}:
         logout_access = access
-        if cookies == "expired_access":
+        if credentials == "expired_access":
             claims = jwt.decode(access, options={"verify_signature": False})
             claims["exp"] = utcnow() - timedelta(seconds=1)
             logout_access = jwt.encode(
                 claims, settings.jwt_secret.get_secret_value(), algorithm="HS256"
             )
-        client.cookies.set(ACCESS_COOKIE, logout_access, path="/api/v1")
-    if cookies in {"both", "refresh"}:
-        client.cookies.set(REFRESH_COOKIE, refresh, path="/api/v1/auth")
-    response = client.post("/api/v1/auth/logout")
+        headers["Authorization"] = f"Bearer {logout_access}"
+    if credentials in {"both", "refresh"}:
+        payload["refresh_token"] = refresh
+    response = client.post("/api/v1/auth/logout", headers=headers, json=payload)
     assert response.status_code == 204
     assert response.content == b""
-    assert len(response.headers.get_list("set-cookie")) == 2
-    assert all("Max-Age=0" in cookie for cookie in response.headers.get_list("set-cookie"))
     session = await db.refresh_tokens.find_one({})
     assert session["revoked_at"] is not None
     stale = client_factory()
-    stale.cookies.set(ACCESS_COOKIE, access, path="/api/v1")
-    stale.cookies.set(REFRESH_COOKIE, refresh, path="/api/v1/auth")
+    stale.headers["Authorization"] = f"Bearer {access}"
     assert stale.get("/api/v1/auth/me").status_code == 401
-    assert stale.post("/api/v1/auth/refresh").status_code == 401
+    assert (
+        stale.post("/api/v1/auth/refresh", json={"refresh_token": refresh}).status_code == 401
+    )
     assert client.post("/api/v1/auth/logout").status_code == 204
-
 
 def test_logout_without_valid_session_is_idempotent(client):
     assert client.post("/api/v1/auth/logout").status_code == 204
-    client.cookies.set(ACCESS_COOKIE, "bad", path="/api/v1")
-    client.cookies.set(REFRESH_COOKIE, "bad", path="/api/v1/auth")
-    assert client.post("/api/v1/auth/logout").status_code == 204
-
+    client.headers["Authorization"] = "Bearer bad"
+    assert (
+        client.post("/api/v1/auth/logout", json={"refresh_token": "bad"}).status_code == 204
+    )
 
 @pytest.mark.asyncio
 async def test_update_profile_renames_and_persists(client, register, db):

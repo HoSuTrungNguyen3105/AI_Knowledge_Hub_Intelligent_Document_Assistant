@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api } from "../services/api";
 import { downloadWorkflowZip, teamsService, workflowsService } from "../services/workflows";
+import { clearTokens, storeTokens } from "../utils/auth-tokens";
 import {
   DESIGN_PALETTES, DESIGN_STYLES, OUTPUT_TYPES, STARTER_AGENTS, artifactErrorLabel, artifactKind, artifactKindLabel,
   buildDesignBrief, createStarterSet, formatBytes,
@@ -11,7 +12,8 @@ import {
 } from "../utils/workflows";
 
 const mock = new MockAdapter(api);
-afterEach(() => mock.reset());
+afterEach(() => { mock.reset(); clearTokens(); });
+beforeEach(() => { storeTokens({ access_token: "test-access", refresh_token: "test-refresh" }); });
 
 describe("Phase 6 REST contract", () => {
   it("unwraps team and workflow envelopes", async () => {
@@ -113,7 +115,7 @@ describe("Website ZIP artifact", () => {
     expect(artifactErrorLabel("artifact_missing_index")).toContain("index.html");
     expect(artifactErrorLabel("weird_code")).toContain("weird_code");
   });
-  it("downloads the ZIP with credentials and clicks a blob anchor", async () => {
+  it("downloads the ZIP with the bearer token and clicks a blob anchor", async () => {
     const realCreate = document.createElement.bind(document);
     const anchor = realCreate("a");
     anchor.click = vi.fn();
@@ -132,7 +134,7 @@ describe("Website ZIP artifact", () => {
       const name = await downloadWorkflowZip("w1");
       expect(name).toBe("my-site.zip");
       expect(fetchMock).toHaveBeenCalledWith("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/agent-workflows/w1/download.zip",
-        expect.objectContaining({ credentials: "include" }));
+        expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer test-access" }) }));
       expect(anchor.download).toBe("my-site.zip");
       expect(anchor.click).toHaveBeenCalledTimes(1);
     } finally {

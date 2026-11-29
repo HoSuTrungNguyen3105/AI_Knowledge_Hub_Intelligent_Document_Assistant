@@ -1,4 +1,5 @@
-import { api, API_BASE_URL, refreshClient } from "./api";
+import { api, API_BASE_URL, refreshSession } from "./api";
+import { authHeaders } from "../utils/auth-tokens";
 import { readSSE } from "./chat";
 
 const teamsPath = "/ai/agent-teams";
@@ -131,11 +132,11 @@ export function triggerBlobDownload(blob, filename) {
 // ZIP from the stored validated files). Mirrors streamWorkflow's 401 flow.
 export async function downloadWorkflowZip(id) {
   const url = `${API_BASE_URL}${workflowPath(id)}/download.zip`;
-  const init = { method: "GET", credentials: "include" };
-  let response = await fetch(url, init);
+  const buildInit = () => ({ method: "GET", headers: { ...authHeaders() } });
+  let response = await fetch(url, buildInit());
   if (response.status === 401) {
-    await refreshClient.post("/auth/refresh");
-    response = await fetch(url, init);
+    await refreshSession();
+    response = await fetch(url, buildInit());
   }
   if (!response.ok) throw { response: { status: response.status, data: null } };
   const blob = await response.blob();
@@ -150,11 +151,15 @@ export async function downloadWorkflowZip(id) {
 // cancel the workflow — cancellation is the dedicated POST /cancel action).
 export async function streamWorkflow(id, { signal, onEvent } = {}) {
   const url = `${API_BASE_URL}${workflowPath(id)}/stream`;
-  const init = { method: "GET", credentials: "include", headers: { Accept: "text/event-stream" }, signal };
-  let response = await fetch(url, init);
+  const buildInit = () => ({
+    method: "GET",
+    headers: { Accept: "text/event-stream", ...authHeaders() },
+    signal,
+  });
+  let response = await fetch(url, buildInit());
   if (response.status === 401) {
-    await refreshClient.post("/auth/refresh");
-    response = await fetch(url, init);
+    await refreshSession();
+    response = await fetch(url, buildInit());
   }
   if (!response.ok) throw { response: { status: response.status, data: null } };
   await readSSE(response, onEvent || (() => {}));

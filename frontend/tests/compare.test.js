@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // Every response here is an isolated test fixture, never app data or a real key.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api, refreshClient } from "../services/api";
 import { compareService } from "../services/compare";
+import { clearTokens, storeTokens } from "../utils/auth-tokens";
 import { compareErrorFromEvent, formatCost, getCompareError, runStatusLabels } from "../utils/compare";
 
 const mock = new MockAdapter(api);
@@ -30,7 +31,8 @@ function sseResponse(text, status = 200) {
   return { ok: status >= 200 && status < 300, status, body: bodyFrom([text]), json: async () => JSON.parse(text) };
 }
 
-afterEach(() => { mock.reset(); refresh.reset(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { mock.reset(); refresh.reset(); vi.unstubAllGlobals(); vi.restoreAllMocks(); clearTokens(); });
+beforeEach(() => { storeTokens({ access_token: "test-access", refresh_token: "test-refresh" }); });
 
 describe("compare REST contract", () => {
   it("lists comparisons from the response envelope", async () => {
@@ -61,7 +63,8 @@ describe("compare SSE transport", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/compare/comparisons/x1/execute");
     expect(init.method).toBe("POST");
-    expect(init.credentials).toBe("include");
+    expect(init.credentials).toBeUndefined();
+    expect(init.headers.Authorization).toBe("Bearer test-access");
     expect(JSON.parse(init.body)).toEqual({});
     expect(events.map((event) => event.event)).toEqual(["comparison", "run_delta", "run_delta", "run_done", "run_error", "done"]);
     expect(events[1].data.run_id).toBe("r1");

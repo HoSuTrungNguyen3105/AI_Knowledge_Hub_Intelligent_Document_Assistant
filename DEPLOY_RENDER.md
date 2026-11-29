@@ -76,7 +76,7 @@ hình phải nhập trên Render:
 | `CREDENTIAL_ENCRYPTION_KEY` | Khóa Fernet hợp lệ (xem lệnh bên dưới). Phải giữ cố định để giải mã API key provider đã lưu |
 | `APP_ENV` | `production` |
 | `COOKIE_SECURE` | `true` |
-| `COOKIE_SAMESITE` | `none` — bắt buộc khi trình duyệt gọi trực tiếp từ domain frontend (khác site với backend); thiếu nó cookie đăng nhập không bao giờ được gửi lại |
+| `COOKIE_SAMESITE` | Không còn cần cho đăng nhập (phiên đã chuyển sang token Bearer do client tự lưu); giữ `none` cũng không sao |
 | `CORS_ORIGINS` | `["https://<frontend>.onrender.com"]` — JSON list; phải chứa đúng origin của frontend, backend dùng danh sách này cho cả CORS lẫn kiểm tra Origin của request ghi dữ liệu |
 
 Tạo secret:

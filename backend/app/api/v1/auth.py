@@ -1,59 +1,79 @@
 from fastapi import APIRouter, Request, Response, status
 
 from app.api.dependencies import AppSettings, CurrentUser, Database
-from app.core.security import (
-    ACCESS_COOKIE,
-    REFRESH_COOKIE,
-    clear_auth_cookies,
-    set_auth_cookies,
-)
+from app.core.security import ACCESS_COOKIE, REFRESH_COOKIE
 from app.schemas.auth import (
     AuthResponse,
     LoginRequest,
     RegisterRequest,
+    TokenRefreshRequest,
     UpdateProfileRequest,
     UserResponse,
 )
-from app.services.auth import AuthService
+from app.services.auth import AuthResult, AuthService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+def _auth_response(result: AuthResult) -> AuthResponse:
+    # Tokens travel in the response body; the client stores them and
+    # sends the access token back as a Bearer header. No cookies are
+    # set: the frontend and backend are different sites, so browsers
+    # withheld the session cookies and kept logging users out.
+    return AuthResponse(
+        user=UserResponse.model_validate(result.user),
+        access_token=result.access_token,
+        refresh_token=result.refresh_token,
+    )
+
+
+def _bearer_token(request: Request) -> str | None:
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        return authorization[7:].strip() or None
+    return None
+
+
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(
-    payload: RegisterRequest, response: Response, db: Database, settings: AppSettings
+    payload: RegisterRequest, db: Database, settings: AppSettings
 ) -> AuthResponse:
-    result = await AuthService(db, settings).register(payload)
-    set_auth_cookies(response, result.access_token, result.refresh_token, settings)
-    return AuthResponse(user=UserResponse.model_validate(result.user))
+    return _auth_response(await AuthService(db, settings).register(payload))
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(
-    payload: LoginRequest, response: Response, db: Database, settings: AppSettings
-) -> AuthResponse:
-    result = await AuthService(db, settings).login(payload)
-    set_auth_cookies(response, result.access_token, result.refresh_token, settings)
-    return AuthResponse(user=UserResponse.model_validate(result.user))
+async def login(payload: LoginRequest, db: Database, settings: AppSettings) -> AuthResponse:
+    return _auth_response(await AuthService(db, settings).login(payload))
 
 
 @router.post("/refresh", response_model=AuthResponse)
 async def refresh(
-    request: Request, response: Response, db: Database, settings: AppSettings
+    request: Request,
+    db: Database,
+    settings: AppSettings,
+    payload: TokenRefreshRequest | None = None,
 ) -> AuthResponse:
-    result = await AuthService(db, settings).refresh(request.cookies.get(REFRESH_COOKIE))
-    set_auth_cookies(response, result.access_token, result.refresh_token, settings)
-    return AuthResponse(user=UserResponse.model_validate(result.user))
+    # Primary transport: the refresh token in the payload. A cookie
+    # from before the transport switch is still accepted as fallback.
+    token = (payload.refresh_token if payload else None) or request.cookies.get(
+        REFRESH_COOKIE
+    )
+    return _auth_response(await AuthService(db, settings).refresh(token))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(request: Request, db: Database, settings: AppSettings) -> Response:
-    await AuthService(db, settings).logout(
-        request.cookies.get(ACCESS_COOKIE), request.cookies.get(REFRESH_COOKIE)
+async def logout(
+    request: Request,
+    db: Database,
+    settings: AppSettings,
+    payload: TokenRefreshRequest | None = None,
+) -> Response:
+    access = _bearer_token(request) or request.cookies.get(ACCESS_COOKIE)
+    refresh_token = (payload.refresh_token if payload else None) or request.cookies.get(
+        REFRESH_COOKIE
     )
-    response = Response(status_code=status.HTTP_204_NO_CONTENT)
-    clear_auth_cookies(response, settings)
-    return response
+    await AuthService(db, settings).logout(access, refresh_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/me", response_model=UserResponse)

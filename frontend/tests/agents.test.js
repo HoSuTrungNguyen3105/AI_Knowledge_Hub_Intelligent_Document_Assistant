@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 // Fixtures are test-only; no fake app records or provider credentials.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api, refreshClient } from "../services/api";
 import { agentsService } from "../services/agents";
+import { clearTokens, storeTokens } from "../utils/auth-tokens";
 import { agentErrorFromEvent, applyExecutionEvent, executionStatusLabels, getAgentError, toolCapability, traceValue } from "../utils/agents";
 
 const mock = new MockAdapter(api);
 const refresh = new MockAdapter(refreshClient);
-afterEach(() => { mock.reset(); refresh.reset(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { mock.reset(); refresh.reset(); vi.restoreAllMocks(); vi.unstubAllGlobals(); clearTokens(); });
+beforeEach(() => { storeTokens({ access_token: "test-access", refresh_token: "test-refresh" }); });
 
 function response(chunks, status = 200) {
   let index = 0;
@@ -25,7 +27,7 @@ describe("Agent REST owner-scoped contract", () => {
     expect(await agentsService.tools(signal)).toMatchObject([{ name: "calculator", available: true }]);
     expect(mock.history.get[0].signal).toBe(signal);
     expect(mock.history.get[0].baseURL).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1");
-    expect(mock.history.get[0].withCredentials).toBe(true);
+    expect(mock.history.get[0].withCredentials).toBeFalsy();
   });
   it("creates and patches exactly the configuration, without owner or keys", async () => {
     const payload = { name: "Research", description: "Test", provider: "groq", model: "model", system_prompt: "Role", temperature: 0.4, max_output_tokens: 500, tools: ["calculator"] };
@@ -85,12 +87,13 @@ describe("Agent SSE uses streamChat", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/agents/a/run");
     expect(init.method).toBe("POST");
-    expect(init.credentials).toBe("include");
+    expect(init.credentials).toBeUndefined();
+    expect(init.headers.Authorization).toBe("Bearer test-access");
     expect(init.signal).toBe(controller.signal);
     expect(JSON.parse(init.body)).toEqual({ prompt: "2+2" });
     expect(received).toEqual(events.map(([name, data]) => ({ event: name, data })));
   });
-  it("refreshes cookie session once before retrying a 401", async () => {
+  it("refreshes the token session once before retrying a 401", async () => {
     refresh.onPost("/auth/refresh").reply(200, {});
     const fetchMock = vi.fn().mockResolvedValueOnce(response(["{}"], 401)).mockResolvedValueOnce(response([event("done", { execution: { id: "e" } })]));
     vi.stubGlobal("fetch", fetchMock);

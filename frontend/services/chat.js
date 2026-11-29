@@ -1,9 +1,10 @@
-import { api, API_BASE_URL, refreshClient } from "./api";
+import { api, API_BASE_URL, refreshSession } from "./api";
+import { authHeaders } from "../utils/auth-tokens";
 
 const conversationsPath = "/ai/chat/conversations";
 const apiBase = API_BASE_URL;
 
-// CRUD uses the shared axios client (cookie transport + 401 refresh interceptor).
+// CRUD uses the shared axios client (Bearer token transport + 401 refresh interceptor).
 export const chatService = {
   async list(signal) {
     const { data } = await api.get(conversationsPath, { signal });
@@ -72,18 +73,21 @@ export async function readSSE(response, onEvent) {
 }
 
 async function openStream(url, body, signal) {
-  const init = {
+  const buildInit = () => ({
     method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...authHeaders(),
+    },
     body: JSON.stringify(body),
     signal,
-  };
-  let response = await fetch(url, init);
+  });
+  let response = await fetch(url, buildInit());
   if (response.status === 401) {
-    // Mirror the axios interceptor: refresh the cookie session once, then retry.
-    await refreshClient.post("/auth/refresh");
-    response = await fetch(url, init);
+    // Mirror the axios interceptor: refresh the token session once, then retry.
+    await refreshSession();
+    response = await fetch(url, buildInit());
   }
   return response;
 }
