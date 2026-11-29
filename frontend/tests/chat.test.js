@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // Every response here is an isolated test fixture, never app data or a real key.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api, refreshClient } from "../services/api";
 import { chatService, readSSE, streamChat } from "../services/chat";
+import { clearTokens, storeTokens } from "../utils/auth-tokens";
 import { chatErrorFromEvent, formatLatency, formatTokens, getChatError, messageStatusLabels } from "../utils/chat";
 
 const mock = new MockAdapter(api);
@@ -29,7 +30,8 @@ function sseResponse(text, status = 200) {
   return { ok: status >= 200 && status < 300, status, body: bodyFrom([text]), json: async () => JSON.parse(text) };
 }
 
-afterEach(() => { mock.reset(); refresh.reset(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { mock.reset(); refresh.reset(); vi.unstubAllGlobals(); vi.restoreAllMocks(); clearTokens(); });
+beforeEach(() => { storeTokens({ access_token: "test-access", refresh_token: "test-refresh" }); });
 
 describe("chat REST contract", () => {
   it("lists conversations from the response envelope", async () => {
@@ -79,7 +81,7 @@ describe("SSE parsing", () => {
 });
 
 describe("streamChat transport", () => {
-  it("POSTs with cookie credentials and streams parsed events", async () => {
+  it("POSTs with the bearer token and streams parsed events", async () => {
     const fetchMock = vi.fn().mockResolvedValue(sseResponse(SSE));
     vi.stubGlobal("fetch", fetchMock);
     const events = [];
@@ -87,7 +89,8 @@ describe("streamChat transport", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1/ai/chat/conversations/c1/messages");
     expect(init.method).toBe("POST");
-    expect(init.credentials).toBe("include");
+    expect(init.credentials).toBeUndefined();
+    expect(init.headers.Authorization).toBe("Bearer test-access");
     expect(init.headers.Accept).toBe("text/event-stream");
     expect(JSON.parse(init.body)).toEqual({ content: "hi" });
     expect(events.map((event) => event.event)).toEqual(["user_message", "delta", "delta", "done"]);

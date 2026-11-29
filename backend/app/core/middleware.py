@@ -70,9 +70,15 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                     )
             if request.method not in {"GET", "HEAD", "OPTIONS"}:
                 origin = request.headers.get("origin")
-                has_cookies = bool(request.headers.get("cookie"))
+                # Credentialed writes must carry a trusted Origin.
+                # Cookies are ambient credentials; Bearer tokens get
+                # the same treatment so the rule survives the move
+                # from cookie sessions to token transport.
+                has_credentials = bool(request.headers.get("cookie")) or bool(
+                    request.headers.get("authorization")
+                )
                 if (origin is not None and origin not in self.settings.cors_origins) or (
-                    has_cookies and origin is None
+                    has_credentials and origin is None
                 ):
                     detail = "Untrusted or missing request origin"
                     if request.url.path.startswith("/api/v1/ai"):

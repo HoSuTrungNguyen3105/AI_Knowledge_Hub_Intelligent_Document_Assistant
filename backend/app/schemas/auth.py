@@ -47,3 +47,16 @@ class UserResponse(BaseModel):
 
 class AuthResponse(BaseModel):
     user: UserResponse
+    access_token: str
+    refresh_token: str
+
+
+class TokenRefreshRequest(BaseModel):
+    # The refresh token travels in the request payload: the client
+    # stores the token pair itself (localStorage) instead of relying
+    # on a session cookie, which browsers withhold on cross-site
+    # requests. Length is validated by the auth service so an
+    # oversized token still answers 401, not 422.
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: str | None = None

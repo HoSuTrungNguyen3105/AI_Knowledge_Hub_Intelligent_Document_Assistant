@@ -1,15 +1,53 @@
 import axios from "axios";
 import { publicBackendUrl } from "../utils/wake-backend";
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  storeTokens,
+} from "../utils/auth-tokens";
 
 // No BFF: the browser calls the backend service directly at its real
 // origin (utils/wake-backend), so the very first API call of a visit
 // is itself what starts a sleeping Render backend waking.
 export const API_BASE_URL = `${publicBackendUrl()}/api/v1`;
 
-const options = { baseURL: API_BASE_URL, withCredentials: true, timeout: 20000 };
+const options = { baseURL: API_BASE_URL, timeout: 20000 };
 export const api = axios.create(options);
 export const refreshClient = axios.create(options);
 let refreshing = null;
+
+// One shared session refresh: the stored refresh token goes in the
+// request payload, the rotated pair goes back into storage.
+// Concurrent 401s share the same in-flight refresh.
+export function refreshSession() {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const refreshToken = getRefreshToken();
+      if (!refreshToken) {
+        throw { response: { status: 401, data: null } };
+      }
+      const { data } = await refreshClient.post("/auth/refresh", {
+        refresh_token: refreshToken,
+      });
+      storeTokens(data);
+      return data;
+    })().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
+// Every request carries the stored access token as a Bearer header.
+api.interceptors.request.use((config) => {
+  const token = getAccessToken();
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
 api.interceptors.response.use(
   (response) => response,
@@ -19,14 +57,12 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
     request._retry = true;
-    if (!refreshing) {
-      refreshing = refreshClient.post("/auth/refresh").finally(() => { refreshing = null; });
-    }
     try {
-      await refreshing;
+      await refreshSession();
       return await api(request);
     } catch (refreshError) {
       if ([401, 403].includes(refreshError.response?.status) && typeof window !== "undefined") {
+        clearTokens();
         window.dispatchEvent(new Event("session-expired"));
       }
       return Promise.reject(refreshError);

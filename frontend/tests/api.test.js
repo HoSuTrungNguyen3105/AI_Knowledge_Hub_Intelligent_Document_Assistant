@@ -1,12 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api, refreshClient, getErrorMessage } from "../services/api";
 import { authService } from "../services/auth";
+import { clearTokens, storeTokens } from "../utils/auth-tokens";
 
 const requests = new MockAdapter(api);
 const refresh = new MockAdapter(refreshClient);
 
-afterEach(() => { requests.reset(); refresh.reset(); });
+afterEach(() => { requests.reset(); refresh.reset(); clearTokens(); });
+beforeEach(() => { storeTokens({ access_token: "test-access", refresh_token: "test-refresh" }); });
 
 describe("HTTP session lifecycle", () => {
   it("refreshes and retries an expired access session", async () => {
@@ -56,10 +58,14 @@ describe("HTTP session lifecycle", () => {
     await expect(authService.logout()).rejects.toMatchObject({ response: { status: 401 } });
     expect(refresh.history.post).toHaveLength(0);
   });
-  it("uses direct-backend HttpOnly cookie transport, not bearer storage", () => {
+  it("uses localStorage bearer token transport, not cookies", async () => {
     expect(api.defaults.baseURL).toBe("https://ai-knowledge-hub-intelligent-document.onrender.com/api/v1");
-    expect(api.defaults.withCredentials).toBe(true);
-    expect(api.defaults.headers.common.Authorization).toBeUndefined();
+    expect(api.defaults.withCredentials).toBeFalsy();
+    requests.onGet("/auth/me").reply(200, { id: "u1" });
+    await api.get("/auth/me");
+    const headers = requests.history.get[0].headers;
+    const authorization = headers.Authorization || (headers.get ? headers.get("Authorization") : undefined);
+    expect(authorization).toBe("Bearer test-access");
   });
 });
 

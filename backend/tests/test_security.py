@@ -2,57 +2,38 @@ import pytest
 from conftest import ORIGIN, PASSWORD
 
 from app.core.middleware import RateLimiter
-from app.core.security import ACCESS_COOKIE, REFRESH_COOKIE
 from app.repositories.auth import AuthRepository
 from app.services.auth import AuthService
 
 
-@pytest.mark.parametrize("secure", [False, True])
-def test_cookie_flags_and_scopes(client_factory, settings, register, secure):
-    settings.cookie_secure = secure
-    client = client_factory(base_url="https://testserver" if secure else "http://testserver")
+
+def test_auth_tokens_travel_in_body_not_cookies(client, client_factory, register):
     response = register(client)
-    cookies = response.headers.get_list("set-cookie")
-    assert len(cookies) == 2
-    for cookie in cookies:
-        assert "HttpOnly" in cookie
-        assert "SameSite=lax" in cookie
-        assert ("Secure" in cookie) is secure
-        assert "Domain=" not in cookie
-    assert any(f"{ACCESS_COOKIE}=" in cookie and "Path=/api/v1;" in cookie for cookie in cookies)
-    assert any(
-        f"{REFRESH_COOKIE}=" in cookie and "Path=/api/v1/auth;" in cookie for cookie in cookies
+    assert response.status_code == 201
+    body = response.json()
+    assert body["access_token"] and body["refresh_token"]
+    # No cookie session is created any more: browsers withheld the
+    # cookies on cross-site requests, so the client stores the token
+    # pair itself and sends the access token as a Bearer header.
+    assert response.headers.get_list("set-cookie") == []
+    assert client.get("/api/v1/auth/me").status_code == 200
+    anonymous = client_factory()
+    assert anonymous.get("/api/v1/auth/me").status_code == 401
+
+
+def test_refresh_token_in_payload_rotates_session(client, register):
+    body = register(client).json()
+    response = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": body["refresh_token"]}
     )
-    assert client.get("/api/v1/auth/me").status_code == 200
-    assert client.post("/api/v1/auth/refresh").status_code == 200
-    logout = client.post("/api/v1/auth/logout")
-    for cookie in logout.headers.get_list("set-cookie"):
-        assert "Max-Age=0" in cookie
-        assert "HttpOnly" in cookie and "SameSite=lax" in cookie
-        assert ("Secure" in cookie) is secure
-    assert client.cookies.get(ACCESS_COOKIE) is None
-    assert client.cookies.get(REFRESH_COOKIE) is None
-
-
-def test_cookie_samesite_none_for_cross_site_frontend(client_factory, settings, register):
-    # The browser calls this API from a different site (the two
-    # *.onrender.com services), so auth cookies must be SameSite=None
-    # + Secure or the browser will never send them back.
-    settings.cookie_secure = True
-    settings.cookie_samesite = "none"
-    client = client_factory(base_url="https://testserver")
-    response = register(client)
-    cookies = response.headers.get_list("set-cookie")
-    assert len(cookies) == 2
-    for cookie in cookies:
-        assert "HttpOnly" in cookie
-        assert "SameSite=none" in cookie
-        assert "Secure" in cookie
-    assert client.get("/api/v1/auth/me").status_code == 200
-    logout = client.post("/api/v1/auth/logout")
-    for cookie in logout.headers.get_list("set-cookie"):
-        assert "SameSite=none" in cookie
-        assert "Secure" in cookie
+    assert response.status_code == 200
+    rotated = response.json()
+    assert rotated["refresh_token"] != body["refresh_token"]
+    assert rotated["access_token"] != body["access_token"]
+    replay = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": body["refresh_token"]}
+    )
+    assert replay.status_code == 401
 
 
 @pytest.mark.parametrize(
@@ -64,7 +45,7 @@ def test_csrf_rejects_untrusted_origin_without_cookies(client, register, origin)
 
 
 @pytest.mark.parametrize("path", ["register", "login", "refresh", "logout"])
-def test_csrf_rejects_cookie_request_without_origin(client, register, path):
+def test_csrf_rejects_credentialed_request_without_origin(client, register, path):
     register(client)
     del client.headers["Origin"]
     response = client.post(f"/api/v1/auth/{path}", json={})
@@ -72,25 +53,49 @@ def test_csrf_rejects_cookie_request_without_origin(client, register, path):
     assert client.get("/api/v1/auth/me").status_code == 200
 
 
-def test_csrf_blocks_foreign_origin_with_cookies_and_allows_server_clients(client, register):
+def test_csrf_blocks_foreign_origin_with_tokens_and_allows_server_clients(client, register):
     del client.headers["Origin"]
-    assert register(client).status_code == 201  # No Origin and no Cookie is a server client.
-    assert client.post("/api/v1/auth/refresh").status_code == 403
+    response = register(client)
+    assert response.status_code == 201  # No Origin and no credentials is a server client.
+    refresh_token = response.json()["refresh_token"]
+    # Credentialed now (the fixture set the Bearer header): a write
+    # without an Origin is rejected, like cookie requests were.
+    assert (
+        client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token}).status_code
+        == 403
+    )
     client.headers["Origin"] = "https://attacker.example"
-    assert client.post("/api/v1/auth/logout").status_code == 403
+    assert (
+        client.post("/api/v1/auth/logout", json={"refresh_token": refresh_token}).status_code
+        == 403
+    )
     client.headers["Origin"] = ORIGIN
-    assert client.post("/api/v1/auth/refresh").status_code == 200
-    assert client.post("/api/v1/auth/logout").status_code == 204
+    refreshed = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert refreshed.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/logout",
+            json={"refresh_token": refreshed.json()["refresh_token"]},
+        ).status_code
+        == 204
+    )
 
 
 def test_cors_explicit_allowlist(client):
     allowed = client.options(
         "/api/v1/auth/login",
-        headers={"Origin": ORIGIN, "Access-Control-Request-Method": "POST"},
+        headers={
+            "Origin": ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization",
+        },
     )
     assert allowed.status_code == 200
     assert allowed.headers["access-control-allow-origin"] == ORIGIN
     assert allowed.headers["access-control-allow-credentials"] == "true"
+    # The browser sends the access token in this header; without it
+    # in the allowlist every authenticated preflight would fail.
+    assert "authorization" in allowed.headers["access-control-allow-headers"].lower()
     rejected = client.options(
         "/api/v1/auth/login",
         headers={"Origin": "https://attacker.example", "Access-Control-Request-Method": "POST"},

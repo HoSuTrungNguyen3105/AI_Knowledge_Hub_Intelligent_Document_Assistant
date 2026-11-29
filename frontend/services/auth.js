@@ -1,12 +1,15 @@
 import { api } from "./api";
+import { clearTokens, getRefreshToken, storeTokens } from "../utils/auth-tokens";
 
 export const authService = {
   async register(values) {
     const { data } = await api.post("/auth/register", values, { skipAuthRefresh: true });
+    storeTokens(data);
     return data.user;
   },
   async login(values) {
     const { data } = await api.post("/auth/login", values, { skipAuthRefresh: true });
+    storeTokens(data);
     return data.user;
   },
   async updateProfile(values) {
@@ -18,6 +21,14 @@ export const authService = {
     return data;
   },
   async logout() {
-    await api.post("/auth/logout", {}, { skipAuthRefresh: true });
+    try {
+      await api.post(
+        "/auth/logout",
+        { refresh_token: getRefreshToken() },
+        { skipAuthRefresh: true },
+      );
+    } finally {
+      clearTokens();
+    }
   },
 };
