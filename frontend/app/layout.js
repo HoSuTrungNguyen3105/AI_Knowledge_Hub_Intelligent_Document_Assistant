@@ -1,6 +1,7 @@
 import "./globals.css";
 import Script from "next/script";
 import { Providers } from "../components/providers";
+import { BackendPinger } from "../components/backend-pinger";
 import { APP_NAME } from "../utils/app-config";
 import { wakePingUrl } from "../utils/wake-backend";
 
@@ -42,6 +43,7 @@ export default function RootLayout({ children }) {
           dangerouslySetInnerHTML={{ __html: EARLY_WAKE_SCRIPT }}
         />
         <Providers>{children}</Providers>
+        <BackendPinger />
       </body>
     </html>
   );
