@@ -1,14 +1,19 @@
 // Shared backend wake-up helper for every wake layer, plus the
 // backend origins every caller (server and browser) builds from.
 //
-// Both Render services sleep when idle. Three signals now race to
+// Both Render services sleep when idle. Four signals now race to
 // start the backend's wake-up as early as possible:
 //   1. instrumentation register() — when this server process boots;
 //   2. proxy nudge — when a page is requested while this process
 //      is warm but the backend has fallen asleep again;
 //   3. the inline script in the root layout — as soon as the HTML
 //      reaches the browser (that one pings wakePingUrl(), straight
-//      at the backend origin).
+//      at the backend origin);
+//   4. BackendPinger (client component in the root layout) — an
+//      event-driven heartbeat for the whole session: a ping on
+//      mount, on tab-visible/focus/online, and every 10 minutes
+//      while the tab is visible, so the backend cannot fall back
+//      asleep mid-session.
 // The server layers use BACKEND_URL; browser code uses
 // NEXT_PUBLIC_BACKEND_URL. There is no proxy/rewrite in between any
 // more: the browser calls the backend at its real origin, which is
@@ -108,3 +113,4 @@ export function nudgeBackend() {
   lastNudgeAt = now;
   return wakeBackend();
 }
+
